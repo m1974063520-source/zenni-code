@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>配对数据实时展示</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.5.0/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        :root {
+            --primary: #4361ee;
+            --secondary: #3f37c9;
+            --success: #4cc9f0;
+            --success-bg: #d1fae5;
+            --success-text: #065f46;
+            --fail: #f72585;
+            --fail-bg: #fee2e2;
+            --fail-text: #b91c1c;
+            --dark: #1d3557;
+        }
+
+        body {
+            background-color: #f5f7fa;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding-top: 20px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            padding: 20px 0;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            text-align: center;
+        }
+
+        .card {
+            border-radius: 12px;
+            border: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+            overflow: hidden;
+            background: white;
+        }
+
+        .card-header {
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            font-weight: 600;
+            padding: 15px 20px;
+            border-bottom: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .json-container {
+            max-height: 600px;
+            overflow-y: auto;
+            padding: 0;
+            margin: 0;
+            background: #f8f9ff;
+        }
+
+        .json-item {
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            transition: all 0.3s ease;
+            background: white;
+            position: relative;
+            min-height: 70px;
+        }
+
+        .json-item:first-child {
+            animation: highlight 2s ease;
+        }
+
+        @keyframes highlight {
+            0% { background-color: rgba(67, 97, 238, 0.15); }
+            100% { background-color: white; }
+        }
+
+        .json-content {
+            flex-grow: 1;
+            font-family: 'Courier New', monospace;
+            font-size: 1.1rem;
+            color: #333;
+            line-height: 1.5;
+            display: flex;
+            align-items: center;
+        }
+
+        .json-time {
+            font-size: 0.85rem;
+            color: #6c757d;
+            min-width: 80px;
+            text-align: right;
+        }
+
+        .connection-status {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 50px;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .connected {
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+            color: white;
+            box-shadow: 0 4px 15px rgba(74, 222, 128, 0.3);
+        }
+
+        .connecting {
+            background: linear-gradient(135deg, #fcd34d, #f59e0b);
+            color: white;
+        }
+
+        .disconnected {
+            background: linear-gradient(135deg, #f87171, #ef4444);
+            color: white;
+            box-shadow: 0 4px 15px rgba(248, 113, 113, 0.3);
+        }
+
+        .counter-badge {
+            background-color: var(--fail);
+            color: white;
+            border-radius: 50%;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+            font-weight: bold;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: #6c757d;
+            background: #f8f9fa;
+        }
+
+        .empty-state i {
+            font-size: 3.5rem;
+            margin-bottom: 15px;
+            color: #ced4da;
+            opacity: 0.7;
+        }
+
+        .floating-btn {
+            position: fixed;
+            bottom: 80px;
+            right: 20px;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            cursor: pointer;
+            z-index: 999;
+            transition: all 0.3s ease;
+        }
+
+        .floating-btn:hover {
+            transform: translateY(-3px) scale(1.05);
+            box-shadow: 0 6px 15px rgba(67, 97, 238, 0.4);
+        }
+
+        .stats-container {
+            display: flex;
+            justify-content: space-around;
+            padding: 15px;
+            background: #f8f9ff;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            text-align: center;
+            padding: 15px;
+            border-radius: 10px;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            flex: 1;
+            margin: 0 10px;
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--primary);
+            margin: 10px 0;
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            color: #6c757d;
+        }
+
+        .new-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 10px;
+            display: inline-block;
+            animation: pulse 1.5s infinite;
+        }
+
+        .success-indicator {
+            background-color: #22c55e;
+        }
+
+        .fail-indicator {
+            background-color: var(--fail);
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .connection-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+
+        .dot-connected { background-color: #22c55e; }
+        .dot-connecting { background-color: #f59e0b; }
+        .dot-disconnected { background-color: #ef4444; }
+
+        .title-icon {
+            background: rgba(255, 255, 255, 0.2);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+        }
+
+        .label-container {
+            display: flex;
+            align-items: center;
+            margin-right: 15px;
+            min-width: 150px;
+        }
+
+        .label {
+            font-weight: bold;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 1.1rem;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .label-success {
+            background-color: var(--success-bg);
+            color: var(--success-text);
+            box-shadow: 0 2px 6px rgba(40, 167, 69, 0.2);
+        }
+
+        .label-fail {
+            background-color: var(--fail-bg);
+            color: var(--fail-text);
+            font-size: 1.3rem;
+            font-weight: 700;
+            box-shadow: 0 2px 6px rgba(220, 53, 69, 0.2);
+            transform: scale(1.05);
+        }
+
+        .content-text {
+            flex-grow: 1;
+            padding: 8px 15px;
+            border-radius: 8px;
+            background-color: #f8f9ff;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .state-indicator {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+            font-size: 1.2rem;
+        }
+
+        .state-success {
+            background-color: var(--success-bg);
+            color: var(--success-text);
+        }
+
+        .state-fail {
+            background-color: var(--fail-bg);
+            color: var(--fail-text);
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        .duplicate-warning {
+            background-color: #fffbeb;
+            border-left: 4px solid #fbbf24;
+            padding: 8px 15px;
+            margin: 5px 0;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            color: #92400e;
+            display: flex;
+            align-items: center;
+        }
+
+        .duplicate-warning i {
+            margin-right: 8px;
+            color: #fbbf24;
+        }
+
+        .debug-panel {
+            background-color: #f8f9fa;
+            border-radius: 10px;
+            padding: 15px;
+            margin-top: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+        }
+
+        .debug-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: var(--primary);
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1><i class="bi bi-code-square me-2"></i> 配对数据实时展示系统</h1>
+        <p class="mb-0">已修复旧数据重复显示问题</p>
+    </div>
+
+<!--    <div class="stats-container">
+        <div class="stat-card">
+            <div class="stat-label">接收消息</div>
+            <div class="stat-value" id="total-messages">0</div>
+            <div class="stat-label">总数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">成功消息</div>
+            <div class="stat-value" id="success-messages">0</div>
+            <div class="stat-label">成功数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">失败消息</div>
+            <div class="stat-value" id="fail-messages">0</div>
+            <div class="stat-label">失败数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">重复消息</div>
+            <div class="stat-value" id="duplicate-messages">0</div>
+            <div class="stat-label">过滤数量</div>
+        </div>
+    </div>-->
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <div class="d-flex align-items-center">
+                        <div class="title-icon">
+                            <i class="bi bi-list-ul"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0">实时数据流</h5>
+                            <small class="opacity-75">最新数据在顶部显示 | 不重复显示相同数据</small>
+                        </div>
+                    </div>
+                    <div class="controls">
+                        <div id="counter-badge" class="counter-badge">0/20</div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div id="json-container" class="json-container">
+                        <div class="empty-state">
+                            <i class="bi bi-card-text"></i>
+                            <h5>等待数据接入</h5>
+                            <p>WebSocket连接成功后，接收到的JSON数据将显示在这里</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+</div>
+
+<div id="connection-status" class="connection-status connecting">
+    <span class="connection-dot dot-connecting"></span>
+    <i class="bi bi-hourglass-split"></i>
+    <span>正在连接服务器...</span>
+</div>
+
+<div class="floating-btn" id="scroll-top-btn" title="回到顶部">
+    <i class="bi bi-arrow-up"></i>
+</div>
+
+<script>
+    // 连接状态元素
+    const connectionStatus = document.getElementById('connection-status');
+    const jsonContainer = document.getElementById('json-container');
+    const counterBadge = document.getElementById('counter-badge');
+    const scrollTopBtn = document.getElementById('scroll-top-btn');
+    const totalMessagesEl = document.getElementById('total-messages');
+    const successMessagesEl = document.getElementById('success-messages');
+    const failMessagesEl = document.getElementById('fail-messages');
+    const duplicateMessagesEl = document.getElementById('duplicate-messages');
+    const debugInfoEl = document.getElementById('debug-info');
+
+    // 存储消息的数组（最多20条）
+    let messageList = [];
+    let totalMessages = 0;
+    let successMessages = 0;
+    let failMessages = 0;
+    let duplicateMessages = 0;
+    let reconnectAttempts = 0;
+    let stompClient = null;
+
+    // 存储最后一条数据的哈希值，用于避免重复
+    let lastDataHash = null;
+
+    // 调试信息
+    let debugLog = [];
+    const MAX_DEBUG_LOG = 10;
+
+    // 添加调试信息
+    function addDebugInfo(message) {
+        debugLog.unshift(`[${new Date().toLocaleTimeString()}] ${message}`);
+        if (debugLog.length > MAX_DEBUG_LOG) {
+            debugLog.pop();
+        }
+        debugInfoEl.innerHTML = debugLog.join('<br>');
+    }
+
+    // 建立WebSocket连接
+    function connectWebSocket() {
+        // 更新连接状态
+        updateConnectionStatus('connecting', '正在连接服务器...');
+        //addDebugInfo('正在连接到 WebSocket 服务器...');
+
+        // 创建SockJS连接
+        const socket = new SockJS('http://localhost:8080/string-ws');
+
+        // 创建STOMP客户端
+        stompClient = Stomp.over(socket);
+
+        // 连接参数
+        stompClient.connect({}, function(frame) {
+           // addDebugInfo('已连接到 WebSocket 服务器');
+            reconnectAttempts = 0;
+            updateConnectionStatus('connected', '已连接到服务器');
+
+            // 重置消息列表
+            messageList = [];
+            updateJsonList();
+
+            // 订阅字符串数据主题
+            stompClient.subscribe('/topic/strings', function(message) {
+                try {
+                    // 解析JSON数据
+                    const jsonData = JSON.parse(message.body);
+                    //addDebugInfo(`收到消息: ${JSON.stringify(jsonData)}`);
+
+                    // 验证JSON结构
+                    if (jsonData.label && jsonData.state) {
+                        addJsonToList(jsonData);
+                    } else {
+                        console.error('无效的JSON结构:', jsonData);
+                        //addDebugInfo('错误: 无效的JSON结构');
+                    }
+                } catch (e) {
+                    console.error('JSON解析错误:', e);
+                    //addDebugInfo(`JSON解析错误: ${e.message}`);
+                }
+            });
+        }, function(error) {
+           // addDebugInfo(`连接错误: ${error}`);
+            reconnectAttempts++;
+
+            if (reconnectAttempts <= 5) {
+                updateConnectionStatus('connecting', `连接失败 - 尝试重连中 (${reconnectAttempts}/5)...`);
+                // 5秒后尝试重连
+                setTimeout(connectWebSocket, 5000);
+            } else {
+                updateConnectionStatus('disconnected', '连接失败 - 请检查服务器状态');
+            }
+        });
+    }
+
+    // 创建数据哈希值（用于检测重复）
+    function createDataHash(data) {
+        return `${data.label}-${data.state}-${data.content || ''}`;
+    }
+
+    // 添加JSON数据到列表
+    function addJsonToList(jsonData) {
+        // 更新总消息数
+        totalMessages++;
+        totalMessagesEl.textContent = totalMessages;
+
+        // 创建当前数据的哈希值
+        const currentHash = createDataHash(jsonData);
+
+        // 检查是否与上一条数据相同
+        if (currentHash === lastDataHash) {
+            // 重复数据，更新计数器
+            duplicateMessages++;
+            duplicateMessagesEl.textContent = duplicateMessages;
+
+            // 显示重复警告
+            showDuplicateWarning(jsonData);
+            //addDebugInfo(`检测到重复数据: ${currentHash}`);
+            return;
+        }
+
+        // 保存当前哈希值用于下次比较
+        lastDataHash = currentHash;
+
+        // 创建时间戳
+        const now = new Date();
+        const timeString = now.toLocaleTimeString();
+
+        // 添加到消息数组开头
+        messageList.unshift({
+            label: jsonData.label,
+            content: jsonData.content || "", // 确保有content字段
+            state: jsonData.state,
+            time: timeString,
+            hash: currentHash // 存储哈希值用于调试
+        });
+
+        // 更新状态统计信息
+        if (jsonData.state === 'success') {
+            successMessages++;
+            successMessagesEl.textContent = successMessages;
+        } else if (jsonData.state === 'fail') {
+            failMessages++;
+            failMessagesEl.textContent = failMessages;
+        }
+
+        // 限制最多20条消息
+        if (messageList.length > 20) {
+            messageList.pop();
+        }
+
+        // 更新UI
+        updateJsonList();
+        //addDebugInfo(`添加新数据: ${currentHash}`);
+    }
+
+    // 显示重复数据警告
+    function showDuplicateWarning(jsonData) {
+        // 创建警告元素
+        const warning = document.createElement('div');
+        warning.className = 'duplicate-warning';
+        warning.innerHTML = `
+            <i class="bi bi-exclamation-triangle"></i>
+            检测到重复数据: ${jsonData.label} (状态: ${jsonData.state}) - 未添加到列表
+        `;
+
+        // 添加到容器顶部
+        if (jsonContainer.querySelector('.empty-state')) {
+            jsonContainer.innerHTML = '';
+        }
+
+        // 只添加一次警告
+        if (!jsonContainer.querySelector('.duplicate-warning')) {
+            jsonContainer.insertBefore(warning, jsonContainer.firstChild);
+        }
+
+        // 5秒后移除警告
+        setTimeout(() => {
+            if (warning.parentNode === jsonContainer) {
+                jsonContainer.removeChild(warning);
+            }
+        }, 3000);
+    }
+
+    // 更新JSON列表显示
+    function updateJsonList() {
+        // 更新计数器
+        counterBadge.textContent = `${messageList.length}/20`;
+
+        // 清空容器（除了空状态和警告）
+        if (jsonContainer.querySelector('.empty-state')) {
+            jsonContainer.innerHTML = '';
+        } else {
+            // 保留警告消息，移除其他所有项
+            const warnings = Array.from(jsonContainer.querySelectorAll('.duplicate-warning'));
+            jsonContainer.innerHTML = '';
+            warnings.forEach(warning => {
+                jsonContainer.appendChild(warning);
+            });
+        }
+
+        // 如果没有消息，显示空状态
+        if (messageList.length === 0 && jsonContainer.children.length === 0) {
+            const emptyState = document.createElement('div');
+            emptyState.className = 'empty-state';
+            emptyState.innerHTML = `
+                <i class="bi bi-card-text"></i>
+                <h5>暂无数据</h5>
+                <p>等待接收数据...</p>
+            `;
+            jsonContainer.appendChild(emptyState);
+            return;
+        }
+
+        // 添加JSON项
+        messageList.forEach((item, index) => {
+            const jsonItem = createJsonItem(item, index === 0);
+            jsonContainer.appendChild(jsonItem);
+        });
+
+        //addDebugInfo(`更新列表，当前消息数: ${messageList.length}`);
+    }
+
+    // 创建JSON项元素
+    function createJsonItem(item, isFirst) {
+        const jsonItem = document.createElement('div');
+        jsonItem.className = 'json-item';
+
+        // 状态指示器
+        const stateClass = item.state === 'success' ? 'state-success' : 'state-fail';
+        const stateIcon = item.state === 'success' ? 'bi-check-circle' : 'bi-exclamation-circle';
+
+        // 标签样式
+        const labelClass = item.state === 'success' ? 'label label-success' : 'label label-fail';
+
+        // 指示点
+        const indicatorClass = item.state === 'success' ? 'new-indicator success-indicator' : 'new-indicator fail-indicator';
+
+        jsonItem.innerHTML = `
+            <div class="state-indicator ${stateClass}">
+                <i class="bi ${stateIcon}"></i>
+            </div>
+            <div class="json-content">
+                ${isFirst ? `<span class="${indicatorClass}"></span>` : ''}
+                <div class="label-container">
+                    <span class="${labelClass}">${item.label}</span>
+                </div>
+
+            </div>
+            <div class="json-time">${item.time}</div>
+        `;
+
+        return jsonItem;
+    }
+
+    // 更新连接状态
+    function updateConnectionStatus(status, message) {
+        connectionStatus.className = `connection-status ${status}`;
+
+        let icon = '';
+        let dotClass = '';
+
+        switch(status) {
+            case 'connected':
+                icon = '<i class="bi bi-check-circle"></i>';
+                dotClass = 'dot-connected';
+                break;
+            case 'connecting':
+                icon = '<i class="bi bi-hourglass-split"></i>';
+                dotClass = 'dot-connecting';
+                break;
+            case 'disconnected':
+                icon = '<i class="bi bi-x-circle"></i>';
+                dotClass = 'dot-disconnected';
+                break;
+        }
+
+        connectionStatus.innerHTML = `
+            <span class="connection-dot ${dotClass}"></span>
+            ${icon}
+            <span>${message}</span>
+        `;
+    }
+
+    // 回到顶部功能
+    scrollTopBtn.addEventListener('click', () => {
+        jsonContainer.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // 滚动时显示/隐藏回到顶部按钮
+    jsonContainer.addEventListener('scroll', () => {
+        if (jsonContainer.scrollTop > 100) {
+            scrollTopBtn.style.display = 'flex';
+        } else {
+            scrollTopBtn.style.display = 'none';
+        }
+    });
+
+    // 断开连接处理
+    window.addEventListener('beforeunload', function() {
+        if (stompClient) {
+            stompClient.disconnect();
+            addDebugInfo('已断开 WebSocket 连接');
+        }
+    });
+
+    // 初始化连接
+    connectWebSocket();
+</script>
+</body>
+</html>

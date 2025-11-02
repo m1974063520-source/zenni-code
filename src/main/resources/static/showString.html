@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>信息展示</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.5.0/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        :root {
+            --primary: #4361ee;
+            --secondary: #3f37c9;
+            --success: #4cc9f0;
+            --dark: #1d3557;
+            --pink: #f72585;
+        }
+
+        body {
+            background-color: #f5f7fa;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding-top: 20px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            padding: 20px 0;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            text-align: center;
+        }
+
+        .card {
+            border-radius: 12px;
+            border: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+            overflow: hidden;
+            background: white;
+        }
+
+        .card-header {
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            font-weight: 600;
+            padding: 15px 20px;
+            border-bottom: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .string-container {
+            max-height: 600px;
+            overflow-y: auto;
+            padding: 0;
+            margin: 0;
+            background: #f8f9ff;
+        }
+
+        .string-item {
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            transition: all 0.3s ease;
+            background: white;
+            position: relative;
+        }
+
+        .string-item:first-child {
+            background: linear-gradient(to right, rgba(67, 97, 238, 0.07), white);
+            border-left: 4px solid var(--primary);
+            animation: highlight 2s ease;
+        }
+
+        .string-item:hover {
+            background-color: #f8f9ff;
+            transform: translateY(-2px);
+            box-shadow: 0 3px 8px rgba(0,0,0,0.05);
+        }
+
+        @keyframes highlight {
+            0% { background: linear-gradient(to right, rgba(67, 97, 238, 0.2), white); }
+            100% { background: linear-gradient(to right, rgba(67, 97, 238, 0.07), white); }
+        }
+
+        .string-content {
+            flex-grow: 1;
+            font-family: 'Courier New', monospace;
+            font-size: 1.05rem;
+            color: #333;
+            line-height: 1.5;
+        }
+
+        .string-time {
+            font-size: 0.85rem;
+            color: #6c757d;
+            min-width: 70px;
+            text-align: right;
+        }
+
+        .connection-status {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 50px;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .connected {
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+            color: white;
+            box-shadow: 0 4px 15px rgba(74, 222, 128, 0.3);
+        }
+
+        .connecting {
+            background: linear-gradient(135deg, #fcd34d, #f59e0b);
+            color: white;
+        }
+
+        .disconnected {
+            background: linear-gradient(135deg, #f87171, #ef4444);
+            color: white;
+            box-shadow: 0 4px 15px rgba(248, 113, 113, 0.3);
+        }
+
+        .counter-badge {
+            background-color: var(--pink);
+            color: white;
+            border-radius: 50%;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+            font-weight: bold;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: #6c757d;
+            background: #f8f9fa;
+        }
+
+        .empty-state i {
+            font-size: 3.5rem;
+            margin-bottom: 15px;
+            color: #ced4da;
+            opacity: 0.7;
+        }
+
+        .floating-btn {
+            position: fixed;
+            bottom: 80px;
+            right: 20px;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            cursor: pointer;
+            z-index: 999;
+            transition: all 0.3s ease;
+        }
+
+        .floating-btn:hover {
+            transform: translateY(-3px) scale(1.05);
+            box-shadow: 0 6px 15px rgba(67, 97, 238, 0.4);
+        }
+
+        .stats-container {
+            display: flex;
+            justify-content: space-around;
+            padding: 15px;
+            background: #f8f9ff;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            text-align: center;
+            padding: 15px;
+            border-radius: 10px;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            flex: 1;
+            margin: 0 10px;
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--primary);
+            margin: 10px 0;
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            color: #6c757d;
+        }
+
+        .new-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: var(--pink);
+            margin-right: 10px;
+            display: inline-block;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .connection-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+
+        .dot-connected { background-color: #22c55e; }
+        .dot-connecting { background-color: #f59e0b; }
+        .dot-disconnected { background-color: #ef4444; }
+
+        .title-icon {
+            background: rgba(255, 255, 255, 0.2);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 15px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn-control {
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: white;
+            border-radius: 30px;
+            padding: 5px 12px;
+            font-size: 0.9rem;
+            transition: all 0.3s;
+        }
+
+        .btn-control:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1><i class="bi bi-textarea-t me-2"></i> 实时字符串展示系统</h1>
+        <p class="mb-0">实时接收并展示单个字符串数据，始终显示最新20条</p>
+    </div>
+
+    <div class="stats-container">
+        <div class="stat-card">
+            <div class="stat-label">接收消息</div>
+            <div class="stat-value" id="total-messages">0</div>
+            <div class="stat-label">总数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">当前速率</div>
+            <div class="stat-value" id="message-rate">0/s</div>
+            <div class="stat-label">每秒</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">连接状态</div>
+            <div class="stat-value" id="connection-state">离线</div>
+            <div class="stat-label">服务器状态</div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card">
+                <div class="card-header">
+                    <div class="d-flex align-items-center">
+                        <div class="title-icon">
+                            <i class="bi bi-list-ul"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0">实时数据流</h5>
+                            <small class="opacity-75">最新数据在顶部显示</small>
+                        </div>
+                    </div>
+                    <div class="controls">
+                        <div id="counter-badge" class="counter-badge">0/20</div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div id="string-container" class="string-container">
+                        <div class="empty-state">
+                            <i class="bi bi-card-text"></i>
+                            <h5>等待数据接入</h5>
+                            <p>WebSocket连接成功后，接收到的字符串将显示在这里</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="connection-status" class="connection-status connecting">
+    <span class="connection-dot dot-connecting"></span>
+    <i class="bi bi-hourglass-split"></i>
+    <span>正在连接服务器...</span>
+</div>
+
+<div class="floating-btn" id="scroll-top-btn" title="回到顶部">
+    <i class="bi bi-arrow-up"></i>
+</div>
+
+<script>
+    // 连接状态元素
+    const connectionStatus = document.getElementById('connection-status');
+    const stringContainer = document.getElementById('string-container');
+    const counterBadge = document.getElementById('counter-badge');
+    const scrollTopBtn = document.getElementById('scroll-top-btn');
+    const totalMessagesEl = document.getElementById('total-messages');
+    const messageRateEl = document.getElementById('message-rate');
+    const connectionStateEl = document.getElementById('connection-state');
+
+    // 存储消息的数组（最多20条）
+    let messageList = [];
+    let totalMessages = 0;
+    let messagesPerSecond = 0;
+    let reconnectAttempts = 0;
+    let connectionTimer;
+    let stompClient = null;
+
+    // 更新消息速率显示
+    setInterval(() => {
+        messageRateEl.textContent = `${messagesPerSecond}/s`;
+        messagesPerSecond = 0;
+    }, 1000);
+
+    // 建立WebSocket连接
+    function connectWebSocket() {
+        // 更新连接状态
+        updateConnectionStatus('connecting', '正在连接服务器...');
+
+        // 创建SockJS连接
+        const socket = new SockJS('http://localhost:8080/string-ws');
+
+        // 创建STOMP客户端
+        stompClient = Stomp.over(socket);
+
+        // 连接参数
+        stompClient.connect({}, function(frame) {
+            console.log('已连接到WebSocket服务器');
+            reconnectAttempts = 0;
+            updateConnectionStatus('connected', '已连接到服务器');
+            connectionStateEl.textContent = '在线';
+
+            // 订阅字符串数据主题
+            stompClient.subscribe('/topic/strings', function(message) {
+                // 接收单个字符串
+                const receivedString = message.body;
+                addStringToList(receivedString);
+
+                // 更新统计信息
+                totalMessages++;
+                messagesPerSecond++;
+                totalMessagesEl.textContent = totalMessages;
+            });
+        }, function(error) {
+            console.error('WebSocket连接错误:', error);
+            reconnectAttempts++;
+
+            if (reconnectAttempts <= 5) {
+                updateConnectionStatus('connecting', `连接失败 - 尝试重连中 (${reconnectAttempts}/5)...`);
+                // 5秒后尝试重连
+                setTimeout(connectWebSocket, 5000);
+            } else {
+                updateConnectionStatus('disconnected', '连接失败 - 请检查服务器状态');
+                connectionStateEl.textContent = '离线';
+            }
+        });
+    }
+
+    // 添加字符串到列表
+    function addStringToList(str) {
+        // 创建时间戳
+        const now = new Date();
+        const timeString = now.toLocaleTimeString();
+        const fullString = `${str} [${timeString}]`;
+
+        // 添加到消息数组开头
+        messageList.unshift({
+            content: str,
+            time: timeString,
+            full: fullString
+        });
+
+        // 限制最多20条消息
+        if (messageList.length > 20) {
+            messageList.pop();
+        }
+
+        // 更新UI
+        updateStringList();
+    }
+
+    // 更新字符串列表显示
+    function updateStringList() {
+        // 更新计数器
+        counterBadge.textContent = `${messageList.length}/20`;
+
+        // 清空容器（除了空状态）
+        if (stringContainer.querySelector('.empty-state')) {
+            stringContainer.innerHTML = '';
+        }
+
+        // 添加字符串项
+        messageList.forEach((item, index) => {
+            const isFirst = index === 0;
+            const stringItem = createStringItem(item, isFirst);
+            stringContainer.appendChild(stringItem);
+        });
+    }
+
+    // 创建字符串项元素
+    function createStringItem(item, isFirst) {
+        const stringItem = document.createElement('div');
+        stringItem.className = 'string-item';
+
+        stringItem.innerHTML = `
+            <div class="string-content">
+                ${isFirst ? '<span class="new-indicator"></span>' : ''}
+                ${item.content}
+            </div>
+            <div class="string-time">${item.time}</div>
+        `;
+
+        return stringItem;
+    }
+
+    // 更新连接状态
+    function updateConnectionStatus(status, message) {
+        connectionStatus.className = `connection-status ${status}`;
+
+        let icon = '';
+        let dotClass = '';
+
+        switch(status) {
+            case 'connected':
+                icon = '<i class="bi bi-check-circle"></i>';
+                dotClass = 'dot-connected';
+                break;
+            case 'connecting':
+                icon = '<i class="bi bi-hourglass-split"></i>';
+                dotClass = 'dot-connecting';
+                break;
+            case 'disconnected':
+                icon = '<i class="bi bi-x-circle"></i>';
+                dotClass = 'dot-disconnected';
+                break;
+        }
+
+        connectionStatus.innerHTML = `
+            <span class="connection-dot ${dotClass}"></span>
+            ${icon}
+            <span>${message}</span>
+        `;
+    }
+
+    // 回到顶部功能
+    scrollTopBtn.addEventListener('click', () => {
+        stringContainer.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // 滚动时显示/隐藏回到顶部按钮
+    stringContainer.addEventListener('scroll', () => {
+        if (stringContainer.scrollTop > 100) {
+            scrollTopBtn.style.display = 'flex';
+        } else {
+            scrollTopBtn.style.display = 'none';
+        }
+    });
+
+    // 断开连接处理
+    window.addEventListener('beforeunload', function() {
+        if (stompClient) {
+            stompClient.disconnect();
+        }
+    });
+
+    // 初始化连接
+    connectWebSocket();
+</script>
+</body>
+</html>
